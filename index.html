@@ -79,6 +79,140 @@
             color: white;
             box-shadow: 0 1px 3px rgba(0,0,0,0.12);
         }
+        /* Zeitpunkt-Abfrage Leiste & Wetter-Ticket (Vorschlag 3) */
+        .time-query-bar {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 10px;
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 10px;
+            padding: 12px 16px;
+            margin-bottom: 18px;
+        }
+        .time-query-label {
+            font-size: 0.9rem;
+            font-weight: 600;
+            color: #334155;
+            margin-right: 4px;
+        }
+        .time-input {
+            padding: 7px 11px;
+            border-radius: 7px;
+            border: 1px solid #cbd5e1;
+            background: white;
+            color: #0f172a;
+            font-size: 0.9rem;
+            font-family: inherit;
+        }
+        .query-btn {
+            background: #0f172a;
+            color: white;
+            border: none;
+            padding: 8px 15px;
+            border-radius: 7px;
+            font-size: 0.88rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.15s;
+        }
+        .query-btn:hover {
+            background: #334155;
+        }
+        .weather-ticket {
+            display: none;
+            background: linear-gradient(135deg, #eff6ff 0%, #f8fafc 100%);
+            border: 1px solid #bfdbfe;
+            border-left: 5px solid #2563eb;
+            border-radius: 10px;
+            padding: 16px 20px;
+            margin-bottom: 20px;
+            position: relative;
+        }
+        .weather-ticket.visible {
+            display: block;
+        }
+        .ticket-header {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+            border-bottom: 1px dashed #cbd5e1;
+            padding-bottom: 12px;
+            margin-bottom: 14px;
+        }
+        .ticket-title {
+            font-weight: 700;
+            font-size: 1.02rem;
+            color: #1e3a8a;
+        }
+        .ticket-actions {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .copy-btn {
+            background: #2563eb;
+            color: white;
+            border: none;
+            padding: 6px 12px;
+            border-radius: 6px;
+            font-size: 0.82rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.15s;
+        }
+        .copy-btn:hover {
+            background: #1d4ed8;
+        }
+        .close-ticket {
+            background: white;
+            border: 1px solid #cbd5e1;
+            color: #475569;
+            border-radius: 6px;
+            padding: 6px 12px;
+            font-size: 0.82rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.15s;
+        }
+        .close-ticket:hover {
+            background: #f1f5f9;
+        }
+        .ticket-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 14px;
+            align-items: center;
+        }
+        .ticket-item {
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+        }
+        .ticket-item-label {
+            font-size: 0.76rem;
+            text-transform: uppercase;
+            letter-spacing: 0.03em;
+            color: #64748b;
+            font-weight: 600;
+        }
+        .ticket-item-value {
+            font-size: 1.05rem;
+            font-weight: 700;
+            color: #0f172a;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .ticket-note {
+            margin-top: 10px;
+            font-size: 0.8rem;
+            color: #64748b;
+        }
+        /* Tabelle */
         table {
             width: 100%;
             border-collapse: collapse;
@@ -160,6 +294,28 @@
                 </div>
             </div>
         </div>
+
+        <!-- Kompakte Zeitpunkt-Abfrage (Vorschlag 3) -->
+        <div class="time-query-bar">
+            <span class="time-query-label">Wunschtermin prüfen:</span>
+            <input type="date" id="wunschDatum" class="time-input" aria-label="Datum wählen">
+            <input type="time" id="wunschUhrzeit" class="time-input" value="14:30" aria-label="Uhrzeit wählen">
+            <button class="query-btn" onclick="pruefeWunschtermin()">Wetter anzeigen</button>
+        </div>
+
+        <!-- Wetter-Ticket Ergebnisbox -->
+        <div id="weatherTicket" class="weather-ticket">
+            <div class="ticket-header">
+                <div class="ticket-title" id="ticketTitle">Wetter-Ticket</div>
+                <div class="ticket-actions">
+                    <button class="copy-btn" id="copyTicketBtn" onclick="kopiereTicketText()">Kopieren</button>
+                    <button class="close-ticket" onclick="schliesseTicket()">Schließen</button>
+                </div>
+            </div>
+            <div class="ticket-grid" id="ticketGrid"></div>
+            <div class="ticket-note" id="ticketNote"></div>
+        </div>
+
         <canvas id="wetterChart" height="100"></canvas>
     </div>
 
@@ -246,10 +402,132 @@
         let aktuelleAnsicht = "daily";
         let geladeneDaten = null;
         let chartInstanz = null;
+        let aktuellerTicketText = "";
 
         function formatUhrzeit(isoString) {
             const d = new Date(isoString);
             return d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+        }
+
+        function setzeDatumsGrenzen(dailyTimes) {
+            if (!dailyTimes || dailyTimes.length === 0) return;
+            const minDate = dailyTimes[0];
+            const maxDate = dailyTimes[dailyTimes.length - 1];
+            const dateInput = document.getElementById("wunschDatum");
+            dateInput.min = minDate;
+            dateInput.max = maxDate;
+            if (!dateInput.value || dateInput.value < minDate || dateInput.value > maxDate) {
+                dateInput.value = dailyTimes[3] || dailyTimes[2];
+            }
+        }
+
+        function pruefeWunschtermin() {
+            if (!geladeneDaten || !geladeneDaten.hourly) return;
+            const datumVal = document.getElementById("wunschDatum").value;
+            const zeitVal = document.getElementById("wunschUhrzeit").value;
+
+            if (!datumVal || !zeitVal) {
+                alert("Bitte wähle ein Datum und eine Uhrzeit aus.");
+                return;
+            }
+
+            const [stundeStr, minuteStr] = zeitVal.split(":");
+            const stunde = parseInt(stundeStr, 10);
+            const minute = parseInt(minuteStr, 10);
+            const gewuenschterZeitstempel = `${datumVal}T${stundeStr.padStart(2, '0')}:00`;
+
+            const hourly = geladeneDaten.hourly;
+            const idx = hourly.time.indexOf(gewuenschterZeitstempel);
+
+            if (idx === -1) {
+                alert("Für dieses Datum liegen keine Vorhersagedaten vor. Bitte wähle einen Tag innerhalb des angezeigten Zeitraums.");
+                return;
+            }
+
+            const hatNaechste = (idx + 1 < hourly.time.length) && (minute > 0);
+            const faktor = minute / 60;
+
+            const temp1 = hourly.temperature_2m[idx];
+            const temp2 = hatNaechste ? hourly.temperature_2m[idx + 1] : temp1;
+            const tempExakt = temp1 + (temp2 - temp1) * faktor;
+
+            const regen1 = hourly.precipitation[idx];
+            const regen2 = hatNaechste ? hourly.precipitation[idx + 1] : regen1;
+            const regenExakt = regen1 + (regen2 - regen1) * faktor;
+
+            const prob1 = hourly.precipitation_probability[idx];
+            const prob2 = hatNaechste ? hourly.precipitation_probability[idx + 1] : prob1;
+            let probText = "–";
+            if (prob1 !== null) {
+                const probVal = Math.round(prob1 + ((prob2 !== null ? prob2 : prob1) - prob1) * faktor);
+                probText = probVal + " %";
+            }
+
+            const boeen1 = hourly.wind_gusts_10m[idx];
+            const boeen2 = hatNaechste ? hourly.wind_gusts_10m[idx + 1] : boeen1;
+            const boeenExakt = Math.round(boeen1 + (boeen2 - boeen1) * faktor);
+
+            const codeIdx = (hatNaechste && minute >= 30) ? idx + 1 : idx;
+            const wCode = hourly.weather_code[codeIdx];
+            const wInfo = getWetterInfo(wCode);
+
+            const datumDeutsch = new Date(datumVal).toLocaleDateString('de-DE', {
+                weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric'
+            });
+            const ortName = orte[aktuellerOrt].name;
+
+            document.getElementById("ticketTitle").textContent = `Wetter-Ticket: ${ortName} am ${datumDeutsch} um ${zeitVal} Uhr`;
+            document.getElementById("ticketGrid").innerHTML = `
+                <div class="ticket-item">
+                    <span class="ticket-item-label">Wetterlage</span>
+                    <span class="ticket-item-value">
+                        <span class="svg-icon">${wInfo.icon}</span>
+                        <span>${wInfo.text}</span>
+                    </span>
+                </div>
+                <div class="ticket-item">
+                    <span class="ticket-item-label">Temperatur</span>
+                    <span class="ticket-item-value">${tempExakt.toFixed(1)} °C</span>
+                </div>
+                <div class="ticket-item">
+                    <span class="ticket-item-label">Niederschlag</span>
+                    <span class="ticket-item-value">${regenExakt.toFixed(1)} mm</span>
+                </div>
+                <div class="ticket-item">
+                    <span class="ticket-item-label">Regenwahrsch.</span>
+                    <span class="ticket-item-value">${probText}</span>
+                </div>
+                <div class="ticket-item">
+                    <span class="ticket-item-label">Windböen</span>
+                    <span class="ticket-item-value">${boeenExakt} km/h</span>
+                </div>
+            `;
+
+            const noteEl = document.getElementById("ticketNote");
+            if (hatNaechste) {
+                const naechsteStundeStr = String((stunde + 1) % 24).padStart(2, '0') + ":00";
+                noteEl.textContent = `Hinweis: Zwischenwert berechnet aus den Stundenprognosen für ${stundeStr.padStart(2, '0')}:00 Uhr und ${naechsteStundeStr} Uhr.`;
+            } else {
+                noteEl.textContent = `Exakter Stundenwert für ${stundeStr.padStart(2, '0')}:00 Uhr (Open-Meteo Modellprognose).`;
+            }
+
+            aktuellerTicketText = `Wetter für ${ortName} (${datumDeutsch}, ${zeitVal} Uhr): ${wInfo.text}, ${tempExakt.toFixed(1)} °C, Niederschlag ${regenExakt.toFixed(1)} mm (Wahrsch. ${probText}), Windböen bis ${boeenExakt} km/h.`;
+
+            document.getElementById("weatherTicket").classList.add("visible");
+        }
+
+        function kopiereTicketText() {
+            if (!aktuellerTicketText) return;
+            navigator.clipboard.writeText(aktuellerTicketText).then(() => {
+                const btn = document.getElementById("copyTicketBtn");
+                const altText = btn.textContent;
+                btn.textContent = "Kopiert!";
+                setTimeout(() => { btn.textContent = altText; }, 2000);
+            });
+        }
+
+        function schliesseTicket() {
+            document.getElementById("weatherTicket").classList.remove("visible");
         }
 
         function ladeDaten(ortKey) {
@@ -267,7 +545,11 @@
                 })
                 .then(data => {
                     geladeneDaten = data;
+                    setzeDatumsGrenzen(data.daily.time);
                     rendereAnsicht();
+                    if (document.getElementById("weatherTicket").classList.contains("visible")) {
+                        pruefeWunschtermin();
+                    }
                 })
                 .catch(err => {
                     document.getElementById("wetterTabelle").innerHTML = `<tr><td colspan="8" style="color:red;">Fehler beim Laden: ${err.message}</td></tr>`;
@@ -389,7 +671,6 @@
                 </tr>
             `;
 
-            // Index 48 bis 95 entspricht Heute (00:00-23:00) und Morgen (00:00-23:00) wegen past_days=2
             const startIdx = 48;
             const endIdx = 96;
             const jetzt = new Date();
