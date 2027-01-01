@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wetter Weil am Rhein & Kandern-Egisholz</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background-color: #f4f6f9;
+            color: #1e293b;
+            max-width: 1140px;
+            margin: 30px auto;
+            padding: 0 20px;
+        }
+        .card {
+            background: white;
+            border-radius: 12px;
+            padding: 25px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.07);
+            margin-bottom: 24px;
+            overflow-x: auto;
+        }
+        .header-top {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 15px;
+            margin-bottom: 18px;
+        }
+        h1 {
+            margin: 0;
+            color: #0f172a;
+            font-size: 1.55rem;
+        }
+        .subtitle {
+            color: #64748b;
+            font-size: 0.92rem;
+            margin-top: 4px;
+        }
+        .controls {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            align-items: center;
+        }
+        select.ort-select {
+            padding: 9px 14px;
+            border-radius: 8px;
+            border: 1px solid #cbd5e1;
+            background-color: #f8fafc;
+            color: #0f172a;
+            font-size: 0.92rem;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .view-toggle {
+            display: inline-flex;
+            background: #f1f5f9;
+            padding: 4px;
+            border-radius: 8px;
+            border: 1px solid #e2e8f0;
+        }
+        .toggle-btn {
+            border: none;
+            background: transparent;
+            padding: 7px 14px;
+            border-radius: 6px;
+            font-size: 0.88rem;
+            font-weight: 600;
+            color: #475569;
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+        .toggle-btn.active {
+            background: #2563eb;
+            color: white;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.12);
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.92rem;
+        }
+        th, td {
+            padding: 11px 10px;
+            text-align: left;
+            border-bottom: 1px solid #e2e8f0;
+            white-space: nowrap;
+            vertical-align: middle;
+        }
+        th {
+            background-color: #f8fafc;
+            color: #475569;
+            font-weight: 600;
+        }
+        tr.vergangenheit {
+            background-color: #f8fafc;
+            color: #64748b;
+        }
+        tr.heute {
+            background-color: #eff6ff;
+            font-weight: 500;
+        }
+        .badge {
+            display: inline-block;
+            font-size: 0.72rem;
+            padding: 2px 6px;
+            border-radius: 4px;
+            margin-left: 6px;
+            background-color: #e2e8f0;
+            color: #475569;
+            font-weight: 600;
+        }
+        .badge-heute {
+            background-color: #2563eb;
+            color: white;
+        }
+        .weather-cell {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .svg-icon {
+            width: 32px;
+            height: 32px;
+            flex-shrink: 0;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            background: #f8fafc;
+            border-radius: 8px;
+            padding: 2px;
+            border: 1px solid #f1f5f9;
+        }
+        .code-hint {
+            color: #94a3b8;
+            font-size: 0.82em;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="card">
+        <div class="header-top">
+            <div>
+                <h1 id="titelText">Wetterdaten: Weil am Rhein</h1>
+                <div class="subtitle" id="subtitelText">Kähnelgasse 19 &bull; 47.5934° N, 7.6305° O</div>
+            </div>
+            <div class="controls">
+                <select id="ortSelect" class="ort-select">
+                    <option value="weil">Weil am Rhein (Kähnelgasse 19)</option>
+                    <option value="egisholz">Kandern-Egisholz</option>
+                </select>
+                <div class="view-toggle">
+                    <button class="toggle-btn active" id="btnDaily" onclick="wechsleAnsicht('daily')">9-Tage-Übersicht</button>
+                    <button class="toggle-btn" id="btnHourly" onclick="wechsleAnsicht('hourly')">48-Stunden-Ansicht</button>
+                </div>
+            </div>
+        </div>
+        <canvas id="wetterChart" height="100"></canvas>
+    </div>
+
+    <div class="card">
+        <table>
+            <thead id="tabellenKopf"></thead>
+            <tbody id="wetterTabelle">
+                <tr><td>Lade aktuelle Daten von Open-Meteo...</td></tr>
+            </tbody>
+        </table>
+    </div>
+
+    <script>
+        const orte = {
+            weil: {
+                name: "Weil am Rhein",
+                info: "Kähnelgasse 19 • 47.5934° N, 7.6305° O",
+                lat: 47.5934,
+                lon: 7.6305
+            },
+            egisholz: {
+                name: "Kandern-Egisholz",
+                info: "Ortsteil Egisholz • 47.6843° N, 7.6533° O",
+                lat: 47.6843,
+                lon: 7.6533
+            }
+        };
+
+        const svgs = {
+            sun: `<svg viewBox="0 0 64 64" width="28" height="28"><circle cx="32" cy="32" r="14" fill="#f59e0b"/><g stroke="#f59e0b" stroke-width="4" stroke-linecap="round"><line x1="32" y1="6" x2="32" y2="12"/><line x1="32" y1="52" x2="32" y2="58"/><line x1="6" y1="32" x2="12" y2="32"/><line x1="52" y1="32" x2="58" y2="32"/><line x1="13.6" y1="13.6" x2="17.8" y2="17.8"/><line x1="46.2" y1="46.2" x2="50.4" y2="50.4"/><line x1="13.6" y1="50.4" x2="17.8" y2="46.2"/><line x1="46.2" y1="17.8" x2="50.4" y2="13.6"/></g></svg>`,
+            sun_cloud: `<svg viewBox="0 0 64 64" width="28" height="28"><circle cx="24" cy="24" r="11" fill="#f59e0b"/><g stroke="#f59e0b" stroke-width="3" stroke-linecap="round"><line x1="24" y1="6" x2="24" y2="10"/><line x1="6" y1="24" x2="10" y2="24"/><line x1="11.3" y1="11.3" x2="14.1" y2="14.1"/><line x1="36.7" y1="11.3" x2="33.9" y2="14.1"/></g><path d="M22 48h26a10 10 0 0 0 1-19.9A13 13 0 0 0 24 25a11 11 0 0 0-2 23z" fill="#cbd5e1"/></svg>`,
+            cloud: `<svg viewBox="0 0 64 64" width="28" height="28"><path d="M18 48h30a11 11 0 0 0 1-21.9A15 15 0 0 0 20 22a13 13 0 0 0-2 26z" fill="#94a3b8"/></svg>`,
+            fog: `<svg viewBox="0 0 64 64" width="28" height="28"><path d="M18 36h30a9 9 0 0 0 1-17.9A13 13 0 0 0 21 15a11 11 0 0 0-3 21z" fill="#cbd5e1"/><g stroke="#64748b" stroke-width="3.5" stroke-linecap="round"><line x1="12" y1="43" x2="52" y2="43"/><line x1="16" y1="50" x2="48" y2="50"/><line x1="20" y1="57" x2="44" y2="57"/></g></svg>`,
+            fog_frost: `<svg viewBox="0 0 64 64" width="28" height="28"><path d="M18 36h30a9 9 0 0 0 1-17.9A13 13 0 0 0 21 15a11 11 0 0 0-3 21z" fill="#bae6fd"/><g stroke="#0284c7" stroke-width="3.5" stroke-linecap="round"><line x1="12" y1="43" x2="52" y2="43"/><line x1="16" y1="50" x2="48" y2="50"/></g><circle cx="32" cy="56" r="2.5" fill="#0284c7"/></svg>`,
+            drizzle: `<svg viewBox="0 0 64 64" width="28" height="28"><path d="M18 40h30a10 10 0 0 0 1-19.9A14 14 0 0 0 21 17a12 12 0 0 0-3 23z" fill="#94a3b8"/><g stroke="#3b82f6" stroke-width="3" stroke-linecap="round" stroke-dasharray="2 5"><line x1="24" y1="45" x2="22" y2="56"/><line x1="34" y1="45" x2="32" y2="56"/><line x1="44" y1="45" x2="42" y2="56"/></g></svg>`,
+            drizzle_heavy: `<svg viewBox="0 0 64 64" width="28" height="28"><path d="M18 40h30a10 10 0 0 0 1-19.9A14 14 0 0 0 21 17a12 12 0 0 0-3 23z" fill="#64748b"/><g stroke="#2563eb" stroke-width="3" stroke-linecap="round" stroke-dasharray="3 4"><line x1="21" y1="45" x2="19" y2="57"/><line x1="30" y1="45" x2="28" y2="57"/><line x1="39" y1="45" x2="37" y2="57"/><line x1="47" y1="45" x2="45" y2="57"/></g></svg>`,
+            rain: `<svg viewBox="0 0 64 64" width="28" height="28"><path d="M18 40h30a10 10 0 0 0 1-19.9A14 14 0 0 0 21 17a12 12 0 0 0-3 23z" fill="#64748b"/><g stroke="#2563eb" stroke-width="3.5" stroke-linecap="round"><line x1="24" y1="45" x2="20" y2="56"/><line x1="34" y1="45" x2="30" y2="56"/><line x1="44" y1="45" x2="40" y2="56"/></g></svg>`,
+            rain_heavy: `<svg viewBox="0 0 64 64" width="28" height="28"><path d="M18 40h30a10 10 0 0 0 1-19.9A14 14 0 0 0 21 17a12 12 0 0 0-3 23z" fill="#475569"/><g stroke="#1d4ed8" stroke-width="3.5" stroke-linecap="round"><line x1="20" y1="45" x2="16" y2="58"/><line x1="29" y1="45" x2="25" y2="58"/><line x1="38" y1="45" x2="34" y2="58"/><line x1="47" y1="45" x2="43" y2="58"/></g></svg>`,
+            freezing_rain: `<svg viewBox="0 0 64 64" width="28" height="28"><path d="M18 40h30a10 10 0 0 0 1-19.9A14 14 0 0 0 21 17a12 12 0 0 0-3 23z" fill="#64748b"/><line x1="24" y1="45" x2="21" y2="55" stroke="#0284c7" stroke-width="3.5" stroke-linecap="round"/><line x1="42" y1="45" x2="39" y2="55" stroke="#0284c7" stroke-width="3.5" stroke-linecap="round"/><circle cx="32" cy="51" r="3.5" fill="#38bdf8"/></svg>`,
+            snow: `<svg viewBox="0 0 64 64" width="28" height="28"><path d="M18 40h30a10 10 0 0 0 1-19.9A14 14 0 0 0 21 17a12 12 0 0 0-3 23z" fill="#94a3b8"/><g fill="#38bdf8"><circle cx="23" cy="48" r="3"/><circle cx="33" cy="54" r="3"/><circle cx="43" cy="48" r="3"/></g></svg>`,
+            snow_heavy: `<svg viewBox="0 0 64 64" width="28" height="28"><path d="M18 40h30a10 10 0 0 0 1-19.9A14 14 0 0 0 21 17a12 12 0 0 0-3 23z" fill="#64748b"/><g fill="#0284c7"><circle cx="20" cy="47" r="3"/><circle cx="30" cy="47" r="3"/><circle cx="40" cy="47" r="3"/><circle cx="25" cy="55" r="3"/><circle cx="35" cy="55" r="3"/><circle cx="45" cy="55" r="3"/></g></svg>`,
+            shower: `<svg viewBox="0 0 64 64" width="28" height="28"><circle cx="22" cy="22" r="10" fill="#f59e0b"/><path d="M20 42h28a9 9 0 0 0 1-17.9A13 13 0 0 0 22 21a11 11 0 0 0-2 21z" fill="#94a3b8"/><g stroke="#2563eb" stroke-width="3.5" stroke-linecap="round"><line x1="26" y1="47" x2="23" y2="57"/><line x1="36" y1="47" x2="33" y2="57"/><line x1="45" y1="47" x2="42" y2="57"/></g></svg>`,
+            shower_heavy: `<svg viewBox="0 0 64 64" width="28" height="28"><circle cx="22" cy="22" r="10" fill="#f59e0b"/><path d="M20 42h28a9 9 0 0 0 1-17.9A13 13 0 0 0 22 21a11 11 0 0 0-2 21z" fill="#475569"/><g stroke="#1d4ed8" stroke-width="3.5" stroke-linecap="round"><line x1="22" y1="47" x2="19" y2="58"/><line x1="31" y1="47" x2="28" y2="58"/><line x1="40" y1="47" x2="37" y2="58"/><line x1="48" y1="47" x2="45" y2="58"/></g></svg>`,
+            snow_shower: `<svg viewBox="0 0 64 64" width="28" height="28"><circle cx="22" cy="22" r="10" fill="#f59e0b"/><path d="M20 42h28a9 9 0 0 0 1-17.9A13 13 0 0 0 22 21a11 11 0 0 0-2 21z" fill="#94a3b8"/><g fill="#0284c7"><circle cx="25" cy="49" r="3"/><circle cx="35" cy="55" r="3"/><circle cx="44" cy="49" r="3"/></g></svg>`,
+            thunder: `<svg viewBox="0 0 64 64" width="28" height="28"><path d="M18 40h30a10 10 0 0 0 1-19.9A14 14 0 0 0 21 17a12 12 0 0 0-3 23z" fill="#475569"/><polygon points="34,36 24,50 32,50 28,61 42,46 34,46" fill="#eab308"/></svg>`,
+            thunder_hail: `<svg viewBox="0 0 64 64" width="28" height="28"><path d="M18 40h30a10 10 0 0 0 1-19.9A14 14 0 0 0 21 17a12 12 0 0 0-3 23z" fill="#334155"/><polygon points="32,36 22,50 30,50 26,61 40,46 32,46" fill="#eab308"/><circle cx="43" cy="52" r="3.5" fill="#bae6fd"/><circle cx="19" cy="56" r="3.5" fill="#bae6fd"/></svg>`
+        };
+
+        function getWetterInfo(code) {
+            const map = {
+                0:  { text: "Klarer Himmel", icon: svgs.sun },
+                1:  { text: "Überwiegend klar", icon: svgs.sun_cloud },
+                2:  { text: "Teilweise bewölkt", icon: svgs.sun_cloud },
+                3:  { text: "Bewölkt", icon: svgs.cloud },
+                45: { text: "Nebel", icon: svgs.fog },
+                48: { text: "Raureifnebel", icon: svgs.fog_frost },
+                51: { text: "Leichter Nieselregen", icon: svgs.drizzle },
+                53: { text: "Mäßiger Nieselregen", icon: svgs.drizzle },
+                55: { text: "Dichter Nieselregen", icon: svgs.drizzle_heavy },
+                56: { text: "Leichter gefr. Niesel", icon: svgs.freezing_rain },
+                57: { text: "Starker gefr. Niesel", icon: svgs.freezing_rain },
+                61: { text: "Leichter Regen", icon: svgs.rain },
+                63: { text: "Mäßiger Regen", icon: svgs.rain },
+                65: { text: "Starker Regen", icon: svgs.rain_heavy },
+                66: { text: "Leichter Eisregen", icon: svgs.freezing_rain },
+                67: { text: "Starker Eisregen", icon: svgs.freezing_rain },
+                71: { text: "Leichter Schneefall", icon: svgs.snow },
+                73: { text: "Mäßiger Schneefall", icon: svgs.snow },
+                75: { text: "Starker Schneefall", icon: svgs.snow_heavy },
+                77: { text: "Schneegriesel", icon: svgs.snow },
+                80: { text: "Leichte Regenschauer", icon: svgs.shower },
+                81: { text: "Mäßige Regenschauer", icon: svgs.shower },
+                82: { text: "Starke Regenschauer", icon: svgs.shower_heavy },
+                85: { text: "Leichte Schneeschauer", icon: svgs.snow_shower },
+                86: { text: "Starke Schneeschauer", icon: svgs.snow_shower },
+                95: { text: "Gewitter", icon: svgs.thunder },
+                96: { text: "Gewitter & leicht. Hagel", icon: svgs.thunder_hail },
+                99: { text: "Gewitter & stark. Hagel", icon: svgs.thunder_hail }
+            };
+            return map[code] || { text: "Wetterlage", icon: svgs.cloud };
+        }
+
+        let aktuellerOrt = "weil";
+        let aktuelleAnsicht = "daily";
+        let geladeneDaten = null;
+        let chartInstanz = null;
+
+        function formatUhrzeit(isoString) {
+            const d = new Date(isoString);
+            return d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+        }
+
+        function ladeDaten(ortKey) {
+            const ort = orte[ortKey];
+            document.getElementById("titelText").textContent = "Wetterdaten: " + ort.name;
+            document.getElementById("subtitelText").textContent = ort.info;
+            document.getElementById("wetterTabelle").innerHTML = `<tr><td colspan="8">Lade aktuelle Daten für ${ort.name}...</td></tr>`;
+
+            const url = `https://api.open-meteo.com/v1/forecast?latitude=${ort.lat}&longitude=${ort.lon}&past_days=2&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,daylight_duration,sunshine_duration,precipitation_sum,wind_gusts_10m_max&hourly=weather_code,temperature_2m,precipitation,precipitation_probability,wind_gusts_10m&timezone=Europe%2FBerlin`;
+
+            fetch(url)
+                .then(r => {
+                    if (!r.ok) throw new Error("Netzwerkfehler " + r.status);
+                    return r.json();
+                })
+                .then(data => {
+                    geladeneDaten = data;
+                    rendereAnsicht();
+                })
+                .catch(err => {
+                    document.getElementById("wetterTabelle").innerHTML = `<tr><td colspan="8" style="color:red;">Fehler beim Laden: ${err.message}</td></tr>`;
+                });
+        }
+
+        function wechsleAnsicht(ansicht) {
+            aktuelleAnsicht = ansicht;
+            document.getElementById("btnDaily").classList.toggle("active", ansicht === "daily");
+            document.getElementById("btnHourly").classList.toggle("active", ansicht === "hourly");
+            if (geladeneDaten) rendereAnsicht();
+        }
+
+        function rendereAnsicht() {
+            if (aktuelleAnsicht === "daily") {
+                rendereTagesAnsicht(geladeneDaten.daily);
+            } else {
+                rendereStundenAnsicht(geladeneDaten.hourly);
+            }
+        }
+
+        function rendereTagesAnsicht(daily) {
+            document.getElementById("tabellenKopf").innerHTML = `
+                <tr>
+                    <th>Datum</th>
+                    <th>Wetter (Code)</th>
+                    <th>Max. Temp.</th>
+                    <th>Min. Temp.</th>
+                    <th>Auf- / Untergang</th>
+                    <th>Sonne / Tageslicht</th>
+                    <th>Niederschlag</th>
+                    <th>Max. Windböen</th>
+                </tr>
+            `;
+
+            const labels = [];
+            let rowsHtml = "";
+
+            for (let i = 0; i < daily.time.length; i++) {
+                const dObj = new Date(daily.time[i]);
+                const datumStr = dObj.toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' });
+                labels.push(datumStr);
+
+                const wCode = daily.weather_code[i];
+                const wInfo = getWetterInfo(wCode);
+                const sonne = (daily.sunshine_duration[i] / 3600).toFixed(1);
+                const licht = (daily.daylight_duration[i] / 3600).toFixed(1);
+
+                let klasse = "";
+                let badge = "";
+                if (i < 2) {
+                    klasse = "vergangenheit";
+                    badge = `<span class="badge">Rückblick</span>`;
+                } else if (i === 2) {
+                    klasse = "heute";
+                    badge = `<span class="badge badge-heute">Heute</span>`;
+                }
+
+                rowsHtml += `<tr class="${klasse}">
+                    <td><strong>${datumStr}</strong>${badge}</td>
+                    <td>
+                        <div class="weather-cell">
+                            <span class="svg-icon">${wInfo.icon}</span>
+                            <span>${wInfo.text} <span class="code-hint">(${wCode})</span></span>
+                        </div>
+                    </td>
+                    <td>${daily.temperature_2m_max[i].toFixed(1)} °C</td>
+                    <td>${daily.temperature_2m_min[i].toFixed(1)} °C</td>
+                    <td>${formatUhrzeit(daily.sunrise[i])} / ${formatUhrzeit(daily.sunset[i])} Uhr</td>
+                    <td>${sonne} Std. <span class="code-hint">(von ${licht} Std.)</span></td>
+                    <td>${daily.precipitation_sum[i].toFixed(1)} mm</td>
+                    <td>${daily.wind_gusts_10m_max[i].toFixed(0)} km/h</td>
+                </tr>`;
+            }
+
+            document.getElementById("wetterTabelle").innerHTML = rowsHtml;
+
+            zeichneDiagramm(labels, [
+                {
+                    type: 'line',
+                    label: 'Max. Temperatur (°C)',
+                    data: daily.temperature_2m_max,
+                    borderColor: '#ef4444',
+                    backgroundColor: '#ef4444',
+                    borderWidth: 3,
+                    tension: 0.3,
+                    yAxisID: 'y'
+                },
+                {
+                    type: 'line',
+                    label: 'Min. Temperatur (°C)',
+                    data: daily.temperature_2m_min,
+                    borderColor: '#3b82f6',
+                    backgroundColor: '#3b82f6',
+                    borderWidth: 3,
+                    tension: 0.3,
+                    yAxisID: 'y'
+                },
+                {
+                    type: 'bar',
+                    label: 'Niederschlag (mm)',
+                    data: daily.precipitation_sum,
+                    backgroundColor: 'rgba(147, 197, 253, 0.65)',
+                    borderRadius: 4,
+                    yAxisID: 'y1'
+                }
+            ]);
+        }
+
+        function rendereStundenAnsicht(hourly) {
+            document.getElementById("tabellenKopf").innerHTML = `
+                <tr>
+                    <th>Tag & Uhrzeit</th>
+                    <th>Wetter (Code)</th>
+                    <th>Temperatur</th>
+                    <th>Niederschlag</th>
+                    <th>Regenwahrsch.</th>
+                    <th>Max. Windböen</th>
+                </tr>
+            `;
+
+            // Index 48 bis 95 entspricht Heute (00:00-23:00) und Morgen (00:00-23:00) wegen past_days=2
+            const startIdx = 48;
+            const endIdx = 96;
+            const jetzt = new Date();
+
+            const labels = [];
+            const temps = [];
+            const regens = [];
+            let rowsHtml = "";
+
+            for (let i = startIdx; i < endIdx; i++) {
+                const tObj = new Date(hourly.time[i]);
+                const tagKurz = i < 72 ? "Heute" : "Morgen";
+                const uhrStr = tObj.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + " Uhr";
+                const labelKurz = (i < 72 ? "He " : "Mo ") + tObj.getHours() + "h";
+
+                labels.push(labelKurz);
+                temps.push(hourly.temperature_2m[i]);
+                regens.push(hourly.precipitation[i]);
+
+                const istAktuelleStunde = (
+                    tObj.getDate() === jetzt.getDate() &&
+                    tObj.getMonth() === jetzt.getMonth() &&
+                    tObj.getHours() === jetzt.getHours()
+                );
+
+                const wCode = hourly.weather_code[i];
+                const wInfo = getWetterInfo(wCode);
+                const prob = hourly.precipitation_probability[i] !== null ? hourly.precipitation_probability[i] + " %" : "–";
+
+                rowsHtml += `<tr class="${istAktuelleStunde ? 'heute' : ''}">
+                    <td><strong>${tagKurz}, ${uhrStr}</strong>${istAktuelleStunde ? '<span class="badge badge-heute">Aktuell</span>' : ''}</td>
+                    <td>
+                        <div class="weather-cell">
+                            <span class="svg-icon">${wInfo.icon}</span>
+                            <span>${wInfo.text} <span class="code-hint">(${wCode})</span></span>
+                        </div>
+                    </td>
+                    <td>${hourly.temperature_2m[i].toFixed(1)} °C</td>
+                    <td>${hourly.precipitation[i].toFixed(1)} mm</td>
+                    <td>${prob}</td>
+                    <td>${hourly.wind_gusts_10m[i].toFixed(0)} km/h</td>
+                </tr>`;
+            }
+
+            document.getElementById("wetterTabelle").innerHTML = rowsHtml;
+
+            zeichneDiagramm(labels, [
+                {
+                    type: 'line',
+                    label: 'Temperatur (°C)',
+                    data: temps,
+                    borderColor: '#f97316',
+                    backgroundColor: '#f97316',
+                    borderWidth: 2.5,
+                    pointRadius: 2,
+                    tension: 0.3,
+                    yAxisID: 'y'
+                },
+                {
+                    type: 'bar',
+                    label: 'Niederschlag (mm)',
+                    data: regens,
+                    backgroundColor: 'rgba(59, 130, 246, 0.55)',
+                    borderRadius: 3,
+                    yAxisID: 'y1'
+                }
+            ]);
+        }
+
+        function zeichneDiagramm(labels, datasets) {
+            if (chartInstanz) {
+                chartInstanz.destroy();
+            }
+            const ctx = document.getElementById('wetterChart').getContext('2d');
+            chartInstanz = new Chart(ctx, {
+                type: 'bar',
+                data: { labels: labels, datasets: datasets },
+                options: {
+                    responsive: true,
+                    interaction: { mode: 'index', intersect: false },
+                    scales: {
+                        y: {
+                            type: 'linear',
+                            position: 'left',
+                            title: { display: true, text: 'Temperatur (°C)' }
+                        },
+                        y1: {
+                            type: 'linear',
+                            position: 'right',
+                            beginAtZero: true,
+                            grid: { drawOnChartArea: false },
+                            title: { display: true, text: 'Niederschlag (mm)' }
+                        }
+                    }
+                }
+            });
+        }
+
+        document.getElementById("ortSelect").addEventListener("change", (e) => {
+            aktuellerOrt = e.target.value;
+            ladeDaten(aktuellerOrt);
+        });
+
+        ladeDaten(aktuellerOrt);
+    </script>
+</body>
+</html>
